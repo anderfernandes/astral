@@ -18,7 +18,7 @@ WORKDIR /var/www/html
 
 #COPY . .
 
-#RUN mv .env.development .env
+#RUN cp .env.development .env
 
 #RUN touch database/database.sqlite
 
@@ -26,7 +26,7 @@ WORKDIR /var/www/html
 
 #RUN php artisan storage:link
 
-# RUN php artisan migrate:fresh --seed
+#RUN php artisan migrate:fresh --seed
 
 #RUN php artisan key:generate
 
