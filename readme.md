@@ -14,7 +14,7 @@ Build image:
 docker build -t astral:dev .
 ```
 
-Run the container with `docker compose up -d`.
+Run the container with `podman run -dit --name astral-dev -p 8000:8000 -v ~/astral/dev:/var/www/html localhost/astral:dev`.
 
 #### SQLite
 
