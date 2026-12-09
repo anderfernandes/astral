@@ -4,6 +4,7 @@ namespace App\Console;
 
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Console\Kernel as ConsoleKernel;
+use Illuminate\Support\Facades\Schema;
 
 class Kernel extends ConsoleKernel
 {
@@ -24,9 +25,9 @@ class Kernel extends ConsoleKernel
      */
     protected function schedule(Schedule $schedule)
     {
-        if (env('MAIL_HOST') != null)
+        if (env('MAIL_HOST') != null && Schema::hasTable('settings'))
         {
-            $time = \App\Setting::find(1)->self_confirmation_time ?? '07:30 AM';
+            $time = \App\Setting::find(1)->self_confirmation_time;
             $time = \Illuminate\Support\Carbon::parse($time)->format('H:i');
             $schedule->command('astral:send-self-confirmation-emails')->dailyAt($time);
         }
