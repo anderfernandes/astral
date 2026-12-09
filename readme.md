@@ -14,19 +14,15 @@ Build image:
 docker build -t astral:dev .
 ```
 
-Run the container with `podman run -dit --name astral-dev -p 8000:8000 -v ~/astral/dev:/var/www/html localhost/astral:dev`.
-
-#### SQLite
-
-Create and seed the database with:
+Run the container with: 
 
 ```
-docker exec --user www-data astral php artisan migrate:fresh --seed
+podman run -dit --name astral-dev -p 8000:8000 -v ~/astral/dev:/var/www/html localhost/astral:dev
 ```
 
-Restart the container so that the database file can have the right permissions as it must writable by the container's `www-data` user.
+If you're using a SQLite database in the container, make sure that he database file (and its parent directory) can be read and written by `www-data:www-data`.
 
-If running in a container, you may set `DB_DATABASE` in `.env` to run the database from a different path of the host machine.
+You may set `DB_DATABASE` in `.env` to run the database from a different path of the host machine.
 
 ### License
 

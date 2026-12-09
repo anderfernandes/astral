@@ -32,12 +32,12 @@ WORKDIR /var/www/html
 
 #RUN php artisan config:clear
 #RUN php artisan config:cache
-#RUN php artisan route:cache
 
 RUN nginx -t
 
 EXPOSE 8000
 
 #RUN chown -R www-data:www-data storage bootstrap/cache
+#RUN chown www-data:www-data database database.sqlite
 
 CMD /usr/sbin/php-fpm7.4; /usr/sbin/nginx -g "daemon off;"
