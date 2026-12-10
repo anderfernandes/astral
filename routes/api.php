@@ -92,13 +92,26 @@ Route::prefix("v2")->group(function () {
     Route::get("/events", function (Request $request) {
         $today = new DateTimeImmutable('today');
 
-        return Event::where([
+        $events = Event::where([
             ['start', '>=', $request->start ?? $today->format('Y-m-d')],
-            ['end', '<=', $request->end ?? $today->modify('+7 days')->format('Y-m-d')]
-        ])
-        ->orderBy('start', 'asc')
+            ['end', '<=', $request->end ?? $today->modify('+7 days')->format('Y-m-d')],
+            ['public', true]
+        ])->orderBy('start', 'asc')
         ->with(['type', 'show'])
         ->get();
+
+        if ($request->has('groupBy') && $request->groupBy == 'date') {
+            return $events->groupBy(function ($item, $key) {
+                return $item->start->format('Y-m-d');
+            })->map(function ($events, $date) {
+                return [
+                    'date' => $date,
+                    'events' => $events
+                ];
+            })->values();
+        }
+
+        return $events;
     });
 
     Route::get("/events/{id}", function (int $id) {
