@@ -175,7 +175,7 @@ Route::prefix("v2")->group(function () {
                 ->setBody('
                     <h2>Activate your Mayborn Science Theater account</h2>
                     <p>Click the link below to activate your account:</p>
-                    <a href="http://localhost:3000/activate/' . $token .'" target="_blank">Activate Account</a>
+                    <a href="'. env("FRONTEND_URL", 'http://localhost:4000') .'/activate/' . $token .'" target="_blank">Activate Account</a>
                 ', "text/html");
         });
 
