@@ -9,7 +9,7 @@ class Event extends Model
 
   protected $fillable = ['start', 'end', 'memo', 'seats', 'creator_id', 'type_id', 'public', 'show_id'];
 
-  protected $appends  = ['title'];
+  protected $appends  = ['title', 'seats_available'];
 
   protected $casts = [
       'seats' => 'integer',

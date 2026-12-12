@@ -17,8 +17,10 @@ docker build -t astral:dev .
 Run the container with: 
 
 ```
-podman run -dit --name astral-dev -p 8000:8000 -v ~/astral/dev:/var/www/html localhost/astral:dev
+docker run -dit --name astral-dev -p 8000:8000 -v ~/astral/dev:/var/www/html localhost/astral:dev
 ```
+
+The commands above work on `podman` and `container` (Apples Container). Pending testing WSL Container (`wscl`).
 
 If you're using a SQLite database in the container, make sure that he database file (and its parent directory) can be read and written by `www-data:www-data`.
 

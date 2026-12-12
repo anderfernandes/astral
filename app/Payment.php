@@ -18,6 +18,8 @@ class Payment extends Model
     'customer_id' => 'int'
   ];
 
+  protected $with = ['method'];
+
   public function method()
   {
     return $this->hasOne('App\PaymentMethod', 'id', 'payment_method_id');

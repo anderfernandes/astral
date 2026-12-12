@@ -243,7 +243,7 @@ Route::prefix("v2")->group(function () {
     Route::get("/account/{id}/sales", function (int $id, Request $request) {
         if ($id <= 1) return response('', 404);
 
-        $sales = Sale::with(['memos', 'payments'])
+        $sales = Sale::with(['memos', 'payments', 'tickets'])
             ->where('customer_id', $id);
 
         if ($request->has('status'))
@@ -358,8 +358,8 @@ Route::prefix("v2")->group(function () {
     });
 
     Route::get("/account/{id}/sales/{saleId}", function (int $id, int $saleId) {
-       $sale = Sale::with(["products", "tickets"])
-        ->where('id',$saleId)
+       $sale = Sale::with(["products", "tickets.event.show", 'customer'])
+        ->where('id', $saleId)
         ->first();
 
       if ($sale->customer_id != $id) return response('', 404);

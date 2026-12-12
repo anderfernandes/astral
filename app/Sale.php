@@ -24,7 +24,9 @@ class Sale extends Model
       'subtotal' => 'float',
       'tax' => 'float',
       'total' => 'float',
-      'customer_id' => 'int'
+      'customer_id' => 'int',
+      'creator_id' => 'int',
+      'organization_id' => 'int'
     ];
 
   /**
