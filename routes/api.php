@@ -464,6 +464,37 @@ Route::prefix("v2")->group(function () {
         return ['sale_id' => $sale->id, 'balance' => $sale->balance];
     });
 
+    Route::post("/cart", function (Request $request) {
+        $event_ids = array_unique(array_column(array_column($request->all(), 'event'), 'id'));
+
+        $events = Event::whereIn('id', [2, 3])->get();
+
+        $items = [];
+
+        foreach ($request->all() as $item) {
+            $event = $events->where('id', $item['event']['id'])->first();
+
+            if ($event == null) continue;
+
+            $items[] = [
+                'event' => [
+                    'id' => $event->id,
+                    'start' => $event->start->format('Y-m-d H:i:s'),
+                    'seats_available' => $event->seats_available,
+                    'show' => [
+                      'id' => $event->show->id,
+                      'name' => $event->show->name,
+                      'type' => $event->show->type,
+                      'cover' => $event->show->cover
+                    ],
+                ],
+                'tickets' => $item['tickets']
+            ];
+        }
+
+        return $items;
+    });
+
     Route::get("/pricing", function () {
        return [
          'tickets' => TicketType::where(['active' => true ])->with(['allowedEvents'])->get(),
