@@ -90,10 +90,13 @@ Route::prefix("v2")->group(function () {
 
     // Events
     Route::get("/events", function (Request $request) {
-        $today = new DateTimeImmutable('today');
+
+        // TODO: EVENTS 5 MINUTE
+
+        $today = (new DateTimeImmutable())->modify('-5 minutes');
 
         $events = Event::where([
-            ['start', '>=', $request->start ?? $today->format('Y-m-d')],
+            ['start', '>=', $request->start ?? $today->format('Y-m-d H:i:s')],
             ['end', '<=', $request->end ?? $today->modify('+7 days')->format('Y-m-d')],
             ['public', true]
         ])->orderBy('start', 'asc')
@@ -213,7 +216,10 @@ Route::prefix("v2")->group(function () {
     Route::post("/signin", function (Request $request) {
         if (Auth::attempt(['email' => $request->email, 'password' => $request->password])) {
             // TODO: ACTIVE ONLY
-            $user = User::where('email', $request->email)->first();
+            $user = User::where([
+                'email' => $request->email,
+                'active' => 1
+            ])->first();
 
             return response()->json([
                 'id' => $user->id,
