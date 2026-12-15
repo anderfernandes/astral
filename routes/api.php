@@ -83,7 +83,7 @@ Route::prefix("v2")->group(function () {
 
         return [
             'convenience_fee' => $convenienceFee->price ?? 0,
-            'is_stripe_available' => PaymentMethod::where('name', 'stripe')->exists(),
+            'is_stripe_available' => PaymentMethod::where(['name' => 'stripe', 'type' => 'other'])->exists(),
             'sale_tax_rate' => 8.25
         ];
     });
@@ -471,18 +471,21 @@ Route::prefix("v2")->group(function () {
     });
 
     Route::post("/cart", function (Request $request) {
-        $event_ids = array_unique(array_column(array_column($request->all(), 'event'), 'id'));
+        $event_ids = array_unique(array_column(array_column($request->get('tickets'), 'event'), 'id'));
 
         $events = Event::whereIn('id', [2, 3])->get();
 
-        $items = [];
+        $items = [
+            'tickets' => [],
+            'products' => []
+        ];
 
-        foreach ($request->all() as $item) {
+        foreach ($request->get('tickets') as $item) {
             $event = $events->where('id', $item['event']['id'])->first();
 
             if ($event == null) continue;
 
-            $items[] = [
+            $items['tickets'][] = [
                 'event' => [
                     'id' => $event->id,
                     'start' => $event->start->format('Y-m-d H:i:s'),
@@ -496,6 +499,17 @@ Route::prefix("v2")->group(function () {
                 ],
                 'tickets' => $item['tickets']
             ];
+        }
+
+        $convenienceFee = Product::where('name', 'Convenience Fee')->first();
+
+        if ($convenienceFee != null) {
+            $items['products'][] = [
+                  'id' => $convenienceFee->id,
+                  'name' => $convenienceFee->name,
+                  'price' => $convenienceFee->price,
+                  'cover' => $convenienceFee->cover
+                ];
         }
 
         return $items;
