@@ -69,8 +69,13 @@ class Event extends Model
 
   public function getSeatsAvailableAttribute()
   {
+      $count = 0;
 
-    return $this->seats - $this->tickets->count();
+      foreach ($this->sales->where("status", "confirmed") as $sale) {
+        $count += $sale->tickets->where('event_id', $this->id)->count();
+      }
+
+    return $this->seats - $count;
 
   }
 }

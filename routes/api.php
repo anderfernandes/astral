@@ -225,7 +225,8 @@ Route::prefix("v2")->group(function () {
                 'id' => $user->id,
                 'firstName' => $user->firstname,
                 'lastName' => $user->lastname,
-                'email' => $user->email
+                'email' => $user->email,
+                'active' => $user->active
             ]);
         };
 
@@ -262,105 +263,85 @@ Route::prefix("v2")->group(function () {
     Route::post("/account/{id}/sales", function (int $id, Request $request){
         $customer = User::find($id);
 
-        // TODO: ONLY ACTIVE CUSTOMERS
+        if (!$customer->active) return response('', 422);
 
-        if ($customer === null) return response('Customer not found', 400);
+        //$ticketTypeIds = [];
 
-        // TODO: IF GIFT, CHECK IF THEIR EMAIL IS REGISTER, CREATE ACCOUNT IF IT ISN'T
-        $primary = $customer;
+        //$ticketTypeIds = array_unique($ticketTypeIds);
 
-        // TODO: ACTIVE ONLY?
-        $availableProducts = Product::all();
-        // TODO: ACTIVE ONLY
-        $memberTypes = MemberType::all();
-        $memberType = null;
+        //$ticketTypes = TicketType::whereIn('id', $ticketTypeIds)->get();
 
-        if ($availableProducts->count() <= 0)
-            return response('No products on database', 400);
+        $ticketTypes = TicketType::all();
 
-        $method = PaymentMethod::where('name', 'stripe')->first();
-
-        if ($method === null) return response('"stripe" payment method does not exist', 400);
-
-        // TODO: ADD TICKETS AND/OR PRODUCTS TO SALE
-        $products = [];
-        $subtotal = 0;
-
-        foreach ($request->items as $item) {
-            if ($item["type"] === 'product') {
-                for ($i = 0; $i < $item['quantity']; $i++) {
-                    $name = $item['name'];
-                    $product = $availableProducts->firstWhere('name', $name);
-
-                    if ($product === null) return response('Product ' . $name . ' does not exist', 401);
-
-                    array_push($products, $product->id);
-
-                    $subtotal += $product->price;
-                }
-            }
-
-            if ($item["type"] === 'membership') {
-                for ($i = 0; $i < $item['quantity']; $i++) {
-                    //$name = $item['name'];
-
-                    $memberType = $memberTypes->find($item['type_id']);
-
-                    if ($memberType === null) return response('Membership ' . $memberType->name . ' does not exist', 401);
-
-                    $product = $availableProducts->first(function ($item) use ($memberType) {
-                        return stripos($item->name, $memberType->name) !== false;
-                    });
-
-                    if ($product === null) return response('Product ' . $name . ' does not exist', 401);
-
-                    array_push($products, $product->id);
-
-                    $subtotal += $product->price;
-                }
-            }
-        }
-
-        if ($subtotal > 0) {
-            $product = $availableProducts->firstWhere('name', 'Convenience Fee');
-            array_push($products, $product->id);
-            $subtotal += $product->price;
-        }
-
-        $tax = round(0.0825 * $subtotal, 2);
-        $total = $subtotal + $tax;
+        $products = Product::whereIn('id', array_unique(array_column($request->get('products'), 'id')))
+            ->orWhere('name', 'Convenience Fee')
+            ->get();
 
         $sale = new Sale;
 
         $sale->creator_id = 1;
         $sale->organization_id = 1;
-        $sale->customer_id = $id;
+        $sale->customer_id = $customer->id;
         $sale->status = "open";
-        $sale->taxable = true;
-        $sale->subtotal = $subtotal;
-        $sale->tax = $tax;
-        $sale->total = $total;
+        $sale->taxable = true; // TODO: READ FROM USER/ORGANIZATION
         $sale->source = "website";
         $sale->refund = false;
         $sale->sell_to_organization = false;
 
+        $sale->subtotal = 0;
+
+        // TODO: ATTACH EVENTS TO SALE
+
+        $tickets = [];
+
+        // TODO: HANDLE NULLS
+        foreach ($request->get('tickets') as $item) {
+            foreach ($item['tickets'] as $ticket) {
+                $sale->subtotal += $ticketTypes->where('id', $ticket['type']['id'])->first()->price * $ticket['quantity'];
+
+                for ($i = 0; $i < $ticket['quantity']; $i++) {
+                    $newTicket = new \App\Ticket;
+
+                    $newTicket->ticket_type_id = $ticket['type']['id'];
+                    $newTicket->event_id = $item['event']['id'];
+                    $newTicket->customer_id = $customer->id;
+                    $newTicket->cashier_id = 1;
+                    $newTicket->organization_id = 1; // TODO: HANDLE IF FIELD TRIP
+
+                    $tickets[] = $newTicket;
+                }
+            }
+        }
+
+        // TODO: HANDLE MEMBERSHIP SALE
+
+        $convenienceFee = $products->where('name', 'Convenience Fee')->first();
+
+        if ($convenienceFee != null && $convenienceFee->price > 0) {
+            $sale->subtotal += $products->where('name', 'Convenience Fee')->first()->price;
+        }
+
+        $sale->tax = $sale->taxable ? round(0.0825 * $sale->subtotal, 2) : 0;
+        $sale->total = $sale->subtotal + $sale->tax;
+
         $sale->save();
 
-        $sale->products()->attach($products);
+        $sale->events()->attach(array_unique(array_column(array_column($request->get('tickets'), 'event'), 'id')));
 
-        // TODO: SALE MEMO WITH SALE INFORMATION
+        $sale->tickets()->saveMany($tickets);
+
+        if ($convenienceFee != null)
+            $sale->products()->attach([$convenienceFee]);
+
+        // TODO: ADD STRIPE CHECKOUT ID AS MEMO
 
         $sale->memo()->create([
-           'author_id' => 1,
-           'message' => $request->CHECKOUT_ID
+            'author_id' => 1,
+            'message' => 'Created by customer from the website.'
         ]);
 
-        $sale->memo()->create([
-           'author_id' => 1,
-           'message' => 'Created by customer through the website'
-        ]);
-
-        return response()->json(["data" => $sale->id], 201);
+        return response()->json(['data' => $sale], 201);
+        //return array_unique(array_column(array_column($request->get('tickets'), 'event'), 'id'));
     });
 
     Route::get("/account/{id}/sales/{saleId}", function (int $id, int $saleId) {
@@ -474,6 +455,8 @@ Route::prefix("v2")->group(function () {
         $event_ids = array_unique(array_column(array_column($request->get('tickets'), 'event'), 'id'));
 
         $events = Event::whereIn('id', [2, 3])->get();
+
+        // TODO: GET AND VERIFY TICKET TYPES
 
         $items = [
             'tickets' => [],
@@ -1004,7 +987,7 @@ Route::get('event/{event}', function (Event $event) {
   $ticketsSold   = 0;
   //$ticketsSold += App\Ticket::where('event_id', $event->id)->count();
   foreach ($event->sales as $sale) {
-    if ($sale->status != 'canceled')
+    if ($sale->status == 'confirmed')
       $ticketsSold += App\Ticket::where([['event_id', $event->id], ['sale_id', $sale->id]])->count();
     if ($sale->tickets->count() > 1) {
       // Loop through tickets for this sale, get type and quantity for each type
@@ -1156,9 +1139,10 @@ Route::get('/calendar/events', function (Request $request) {
       'start'    => $isAllDay ? Date::parse($event->start)->format('Y-m-d') : Date::parse($event->start)->toDateTimeString(),
       'end'      => $isAllDay ? '' : Date::parse($event->end)->toDateTimeString(),
       // Take out tickets from shows that have been canceled!!!
-      'seats'    => $seats, // $event->seats - App\Ticket::where('event_id', $event->id)->count(),
+      //'seats'    => $seats, // $event->seats - App\Ticket::where('event_id', $event->id)->count(),
+      'seats'    => $event->seats_available,
       'name'     => "{$event->show->name}",
-      'title'    => $event->show_id != 1 ? "$startTime-$endTime | Event #$event->id ($seats seats left) \n {$event->show->name}"
+      'title'    => $event->show_id != 1 ? "$startTime-$endTime | Event #$event->id (" . $event->seats_available . "seats left) \n {$event->show->name}"
         : (isset($event->memo)
           ? ($isAllDay ? $event->memo : " $startTime-$endTime | Event #$event->id ($seats seats left) \n $event->memo")
           : $event->type->name),
