@@ -79,11 +79,11 @@ Route::prefix("v2")->group(function () {
     });
 
     Route::get("/settings", function () {
-        $convenienceFee = Product::where('name', 'Convenience Fee')->first();
+        $convenienceFee = Product::where(['name' => 'Convenience Fee', 'active' => true])->first();
 
         return [
             'convenience_fee' => $convenienceFee->price ?? 0,
-            'is_stripe_available' => PaymentMethod::where(['name' => 'stripe', 'type' => 'other'])->exists(),
+            'has_stripe_payment_method' => PaymentMethod::where(['name' => 'stripe', 'type' => 'other'])->exists(),
             'sale_tax_rate' => 8.25
         ];
     });
@@ -131,6 +131,24 @@ Route::prefix("v2")->group(function () {
        if ($id <= 1) return response('', 404);
 
        return MemberType::find($id);
+    });
+
+    Route::get("/event-types", function () {
+       return EventType::where('public', true)->get();
+    });
+
+    Route::get("/event-types/{id}", function (int $id) {
+        if ($id === 1) return response('', 404);
+
+        $eventType = EventType::find($id);
+
+        if ($eventType == null) return response('', 404);
+
+        return $eventType;
+    });
+
+    Route::get("/payment-methods", function () {
+        return PaymentMethod::all();
     });
 
     Route::get("/products", function() {
@@ -233,6 +251,14 @@ Route::prefix("v2")->group(function () {
         return response('', 401);
     });
 
+    Route::get("/sales", function (Request $request) {
+        return Sale::with(['memos.author'])
+            ->whereIn('status', explode(',', $request->status ?? 'open'))
+            ->where('source', explode(',', $request->source ?? 'website'))
+            ->orderBy('id', 'des')
+            ->get();
+    });
+
     Route::get("/account/{id}", function (int $id) {
        return User::with(['role', 'membership.type', 'organization'])->find($id);
     });
@@ -254,7 +280,7 @@ Route::prefix("v2")->group(function () {
             ->where('customer_id', $id);
 
         if ($request->has('status'))
-            $sales = $sales->where('status', $request->status);
+            $sales = $sales->whereIn('status', explode(',', $request->status));
 
         return $sales->orderBy('id', 'desc')
             ->get();
@@ -341,13 +367,20 @@ Route::prefix("v2")->group(function () {
 //             'author_id' => 1,
 //             'message' => 'Created by customer from the website.'
 //         ]);
+//
+        // if ($request->has('CHECKOUT_SESSION_ID')) {
+        //     $sale->memo()->create([
+        //         'author_id' => 1,
+        //         'message' => $request->get('CHECKOUT_SESSION_ID')
+        //     ]);
+        // }
 
         return response()->json(['data' => $sale], 201);
         //return array_unique(array_column(array_column($request->get('tickets'), 'event'), 'id'));
     });
 
     Route::get("/account/{id}/sales/{saleId}", function (int $id, int $saleId) {
-       $sale = Sale::with(["products", "tickets.event.show", 'customer'])
+       $sale = Sale::with(["products", "tickets.event.show", 'customer', 'memos.author'])
         ->where('id', $saleId)
         ->first();
 
@@ -379,19 +412,15 @@ Route::prefix("v2")->group(function () {
         return response('', 201);
     });
 
-    Route::post("/account/{id}/sales/{saleId}/payments", function (int $id, int $saleId, Request $request) {
-        $customer = User::find($id);
+    Route::post("/sales/{sale}/payments", function (Sale $sale, Request $request) {
+        if ($sale == null) return response('', 404);
 
-        $method = PaymentMethod::where('name','LIKE', '%tripe%')->first();
+        $method = PaymentMethod::find($request->method_id);
 
-        // TODO: ONLY ACTIVE CUSTOMERS
-
-        if ($customer === null) return response('Customer not found', 400);
-
-        $sale = Sale::find($saleId);
+        if (!$method) return response('', 400);
 
         if ($sale == null || $sale->balance == 0 || $sale->status == "complete")
-            return response('Sale not found', 400);
+            return response('', 400);
 
         // TODO: ADD PAYMENT TO SALE
 
@@ -401,11 +430,11 @@ Route::prefix("v2")->group(function () {
            'tendered' => $request->tendered,
            'total' => $sale->total,
            'change_due' => 0,
-           'reference' => $request->CHECKOUT_ID,
+           'reference' => $request->reference,
            'source' => 'website',
         ]);
 
-        // TODO: DO NOT CLOSE SALE IF BALANCE IS 0
+        // TODO: DO NOT CLOSE SALE IF BALANCE IS GREATER THAN 00
         if ($sale->total == $request->tendered) {
             $sale->status = "complete";
             $sale->save();
@@ -414,9 +443,9 @@ Route::prefix("v2")->group(function () {
                'author_id' => 1,
                'message' => "Sale wasn't close because sale balance was not 0. $$request->tendered was passed as tendered via stripe."
             ]);
-        }
 
-        // TODO: MEMBERSHIP OR TICKETS?
+            return response('', 400);
+        }
 
         if ($sale->products->where('name', 'LIKE', '%embership%')) {
             $name = explode(" (", $sale->products()->first()->name)[0];
@@ -445,12 +474,24 @@ Route::prefix("v2")->group(function () {
                 ]);
 
         } else if ($sale->tickets()->count() > 0) {
-            // HANDLE SALE WITH TICKETS
+            $sale->status = 'confirmed';
+
+            $ticket_count = $sale->tickets()->count();
+
+            $sale->memos()->create([
+                'author_id' => 1,
+                'message' => $ticket_count . $ticket_count == 1 ? 'ticket' : 'tickets' . 'purchased successfully'
+            ]);
         }
 
         // TODO: CREATE MEMBERSHIP IF USER IS BUYING MEMBERSHIP
 
-        return ['sale_id' => $sale->id, 'balance' => $sale->balance];
+        return [
+            'data' => [
+                'sale_id' => $sale->id,
+                'balance' => $sale->balance
+            ]
+        ];
     });
 
     Route::post("/cart", function (Request $request) {
@@ -510,20 +551,6 @@ Route::prefix("v2")->group(function () {
          'tickets' => TicketType::where(['active' => true ])->with(['allowedEvents'])->get(),
          'memberships' => MemberType::where('id', '>', 1)->get(),
        ];
-    });
-
-    Route::get("/event-types", function () {
-       return EventType::where('public', true)->get();
-    });
-
-    Route::get("/event-types/{id}", function (int $id) {
-        if ($id === 1) return response('', 404);
-
-        $eventType = EventType::find($id);
-
-        if ($eventType == null) return response('', 404);
-
-        return $eventType;
     });
 });
 
