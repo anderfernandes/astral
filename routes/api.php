@@ -313,7 +313,9 @@ Route::prefix("v2")->group(function () {
             }
         }
 
-        // TODO: HANDLE MEMBERSHIP SALE
+        // TODO: HANDLE SALE WITH MEMBERSHIPS (AND THEIR RESPECTIVE PRODUCTS)
+
+        // TODO: HANDLE SALE OF MEMBER TICKETS
 
         $convenienceFee = $products->where('name', 'Convenience Fee')->first();
 
@@ -324,21 +326,21 @@ Route::prefix("v2")->group(function () {
         $sale->tax = $sale->taxable ? round(0.0825 * $sale->subtotal, 2) : 0;
         $sale->total = $sale->subtotal + $sale->tax;
 
-        $sale->save();
-
-        $sale->events()->attach(array_unique(array_column(array_column($request->get('tickets'), 'event'), 'id')));
-
-        $sale->tickets()->saveMany($tickets);
-
-        if ($convenienceFee != null)
-            $sale->products()->attach([$convenienceFee]);
-
-        // TODO: ADD STRIPE CHECKOUT ID AS MEMO
-
-        $sale->memo()->create([
-            'author_id' => 1,
-            'message' => 'Created by customer from the website.'
-        ]);
+//         $sale->save();
+//
+//         $sale->events()->attach(array_unique(array_column(array_column($request->get('tickets'), 'event'), 'id')));
+//
+//         $sale->tickets()->saveMany($tickets);
+//
+//         if ($convenienceFee != null)
+//             $sale->products()->attach([$convenienceFee]);
+//
+//         // TODO: ADD STRIPE CHECKOUT ID AS MEMO
+//
+//         $sale->memo()->create([
+//             'author_id' => 1,
+//             'message' => 'Created by customer from the website.'
+//         ]);
 
         return response()->json(['data' => $sale], 201);
         //return array_unique(array_column(array_column($request->get('tickets'), 'event'), 'id'));
@@ -484,6 +486,10 @@ Route::prefix("v2")->group(function () {
             ];
         }
 
+        // TODO: HANDLE SALE WITH MEMBERSHIPS (AND THEIR RESPECTIVE PRODUCTS)
+
+        // TODO: HANDLE SALE OF MEMBER TICKETS
+
         $convenienceFee = Product::where('name', 'Convenience Fee')->first();
 
         if ($convenienceFee != null) {
@@ -491,7 +497,8 @@ Route::prefix("v2")->group(function () {
                   'id' => $convenienceFee->id,
                   'name' => $convenienceFee->name,
                   'price' => $convenienceFee->price,
-                  'cover' => $convenienceFee->cover
+                  'cover' => $convenienceFee->cover,
+                  'quantity' => 1
                 ];
         }
 
