@@ -81,10 +81,29 @@ Route::prefix("v2")->group(function () {
     Route::get("/settings", function () {
         $convenienceFee = Product::where(['name' => 'Convenience Fee', 'active' => true])->first();
 
+        $member_types_have_products = false;
+
+        $membershipProductType = \App\ProductType::where('name', 'Membership')->first();
+
+        if ($membershipProductType != null) {
+            $products = Product::where('type_id', $membershipProductType->id)->get();
+
+            $memberTypes = MemberType::all();
+
+            foreach ($memberTypes as $memberType) {
+                if ($products->where('description', $memberType->name)->count() > 0)
+                    break;
+
+                $member_types_have_products = true;
+            }
+        }
+
         return [
             'convenience_fee' => $convenienceFee->price ?? 0,
             'has_stripe_payment_method' => PaymentMethod::where(['name' => 'stripe', 'type' => 'other'])->exists(),
-            'sale_tax_rate' => 8.25
+            'member_types_have_products' => $member_types_have_products,
+            'sale_tax_rate' => 8.25,
+            'p' => $membershipProductType
         ];
     });
 

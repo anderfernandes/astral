@@ -107,11 +107,10 @@ class MemberTypeController extends Controller
           'secondary_price' => 'required|numeric'
         ]);
 
+        $membershipProductType = ProductType::where('name', 'Membership')->first();
+
         // TODO: CREATE PRODUCT FOR MEMBERSHIP IF IT DOESN'T EXIST
-        if (!Product::where('name', 'LIKE', $memberType->name . '%')->exists()) {
-
-            $membershipProductType = ProductType::where('name', 'Membership')->first();
-
+        if ($membershipProductType != null && !Product::where('name', 'LIKE', $memberType->name . '%')->exists()) {
             // PRIMARY
             Product::create([
                'name' => $memberType->name . ' (primary)',
