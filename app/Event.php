@@ -71,7 +71,7 @@ class Event extends Model
   {
       $count = 0;
 
-      foreach ($this->sales->whereIn("status", ["confirmed", "complete"]) as $sale) {
+      foreach ($this->sales->whereIn("status", ["confirmed", "complete", "tentative"]) as $sale) {
         $count += $sale->tickets->where('event_id', $this->id)->count();
       }
 

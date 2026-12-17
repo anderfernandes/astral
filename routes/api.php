@@ -253,17 +253,20 @@ Route::prefix("v2")->group(function () {
     Route::post("/signin", function (Request $request) {
         if (Auth::attempt(['email' => $request->email, 'password' => $request->password])) {
             // TODO: ACTIVE ONLY
-            $user = User::where([
+            $user = User::with(['role', 'membership.type', 'organization'])
+                ->where([
                 'email' => $request->email,
                 'active' => 1
-            ])->first();
+            ])
+            ->first();
 
             return response()->json([
                 'id' => $user->id,
                 'firstName' => $user->firstname,
                 'lastName' => $user->lastname,
                 'email' => $user->email,
-                'active' => $user->active
+                'active' => $user->active,
+                'membership' => $user->membership
             ]);
         };
 
@@ -314,7 +317,7 @@ Route::prefix("v2")->group(function () {
             return response('', 400);
         }
 
-        if ($sale->products()->count() > 0 && $sale->products->where('name', 'LIKE', '%embership%')) {
+        if ($sale->products()->count() > 0 && $sale->products()->where('name', 'LIKE', '%embership%')->count() > 0) {
             $name = explode(" (", $sale->products()->first()->name)[0];
 
             $memberType = MemberType::where('name', $name)->first();
@@ -322,7 +325,7 @@ Route::prefix("v2")->group(function () {
             $member = Member::create([
                 'member_type_id' => $memberType->id,
                 'creator_id' => 1,
-                'primary_id' => $id,
+                'primary_id' => $sale->customer_id, // TODO: HOW WILL WE HANDLE PEOPLE BUYING MEMBERSHIPS FOR OTHERS?
                 'start' => new \DateTime(),
                 'end' => (new \DateTime())
                     ->modify('+' . $memberType->duration . ' days')
@@ -334,11 +337,13 @@ Route::prefix("v2")->group(function () {
                 'message' => "Membership #{$member->id} created successfully."
             ]);
 
-            User::where('id', $id)
+            User::where('id', $sale->customer_id) // TODO: HOW WILL WE HANDLE PEOPLE BUYING MEMBERSHIPS FOR OTHERS?
                 ->update([
                    'role_id' => 5, // MEMBER ROLE
                    'membership_id' => $member->id,
                 ]);
+
+            $sale->status = "complete";
 
         } else if ($sale->tickets->count() > 0) {
 
@@ -348,9 +353,10 @@ Route::prefix("v2")->group(function () {
                 'author_id' => 1,
                 'message' => $ticket_count . ' ' . $ticket_count == 1 ? ' ticket ' : ' tickets ' . 'purchased successfully'
             ]);
+
+            $sale->status = 'confirmed';
         }
 
-        $sale->status = 'confirmed';
         $sale->save();
 
         return [
@@ -398,7 +404,7 @@ Route::prefix("v2")->group(function () {
 
         $ticketTypes = TicketType::all();
 
-        $products = Product::whereIn('id', array_unique(array_column($request->get('products'), 'id')))
+        $saleProducts = Product::whereIn('id', array_unique(array_column($request->get('products'), 'id')))
             ->orWhere('name', 'Convenience Fee')
             ->get();
 
@@ -416,14 +422,14 @@ Route::prefix("v2")->group(function () {
         $sale->tax = 0;
         $sale->subtotal = 0;
 
-        // TODO: ATTACH EVENTS TO SALE
-
         $tickets = [];
+        $products = [];
 
         // TODO: HANDLE NULLS
         foreach ($request->get('tickets') as $item) {
             foreach ($item['tickets'] as $ticket) {
                 $ticketType = $ticketTypes->where('id', $ticket['type']['id'])->first();
+
                 $sale->subtotal += $ticketType->price * $ticket['quantity'];
 
                 for ($i = 0; $i < $ticket['quantity']; $i++) {
@@ -442,24 +448,32 @@ Route::prefix("v2")->group(function () {
             }
         }
 
-        foreach ($request->get('products') as $p) {
-            $product = $products->where('id', $p['id'])->first();
+        foreach ($request->get('products') as $product) {
+            $newProduct = $saleProducts->where('id', $product['id'])->first();
 
-            $sale->tax += round($product->price * 0.0825, 2);
+            $sale->subtotal += $newProduct->price * $product['quantity'];
+
+            for ($i = 0; $i < $product['quantity']; $i++) {
+                $products[] = $newProduct->id;
+
+                $sale->tax += round($newProduct->price * 0.0825, 2);
+            }
         }
 
         // TODO: HANDLE SALE WITH MEMBERSHIPS (AND THEIR RESPECTIVE PRODUCTS)
 
         // TODO: HANDLE SALE OF MEMBER TICKETS
 
-        $convenienceFee = $products->where('name', 'Convenience Fee')->first();
+        // $convenienceFee = $products->where('name', 'Convenience Fee')->first();
 
-        if ($convenienceFee != null && $convenienceFee->price > 0) {
-            $sale->subtotal += $products->where('name', 'Convenience Fee')->first()->price;
-        }
+        // if ($convenienceFee != null && $convenienceFee->price > 0) {
+        //     $sale->subtotal += $products->where('name', 'Convenience Fee')->first()->price;
+        // }
 
         // $sale->tax = $sale->taxable ? round(0.0825 * $sale->subtotal, 2) : 0;
         $sale->total = $sale->subtotal + $sale->tax;
+
+        if ($sale->subtotal == 0) $sale->status = "confirmed";
 
         $sale->save();
 
@@ -467,9 +481,7 @@ Route::prefix("v2")->group(function () {
 
         $sale->tickets()->saveMany($tickets);
 
-        if ($convenienceFee != null) {
-            $sale->products()->attach([$convenienceFee]);
-        }
+        $sale->products()->attach($products);
 
         $sale->memo()->create([
             'author_id' => 1,
@@ -523,14 +535,14 @@ Route::prefix("v2")->group(function () {
     Route::post("/cart", function (Request $request) {
         $event_ids = array_unique(array_column(array_column($request->get('tickets'), 'event'), 'id'));
 
-        $events = Event::whereIn('id', [2, 3])->get();
-
-        // TODO: GET AND VERIFY TICKET TYPES
+        $events = Event::whereIn('id', $event_ids)->get();
 
         $items = [
             'tickets' => [],
             'products' => []
         ];
+
+        $subtotal = 0;
 
         foreach ($request->get('tickets') as $item) {
             $event = $events->where('id', $item['event']['id'])->first();
@@ -551,6 +563,14 @@ Route::prefix("v2")->group(function () {
                 ],
                 'tickets' => $item['tickets']
             ];
+
+            // TODO: GET AND VERIFY TICKET TYPES
+            //
+            foreach ($item['tickets'] as $ticket) {
+                for ($i = 0; $i < $ticket['quantity']; $i++) {
+                    $subtotal += $ticket['type']['price'];
+                }
+            }
         }
 
         // TODO: HANDLE SALE WITH MEMBERSHIPS (AND THEIR RESPECTIVE PRODUCTS)
@@ -559,7 +579,7 @@ Route::prefix("v2")->group(function () {
 
         $convenienceFee = Product::where('name', 'Convenience Fee')->first();
 
-        if ($convenienceFee != null) {
+        if ($convenienceFee != null && $subtotal > 0) {
             $items['products'][] = [
                   'id' => $convenienceFee->id,
                   'name' => $convenienceFee->name,
