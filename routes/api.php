@@ -259,6 +259,86 @@ Route::prefix("v2")->group(function () {
             ->get();
     });
 
+    Route::post("/sales/{sale}/payments", function (Sale $sale, Request $request) {
+        if ($sale == null) return response('', 404);
+
+        if ($sale->balance == 0 || $sale->status == "complete") {
+            return [
+                'data' => [ 'sale_id' => $sale->id ]
+            ];
+        }
+
+        $method = PaymentMethod::find($request->payment_method_id);
+
+        if (!$method) return response('', 400);
+
+        $sale->payments()->create([
+           'cashier_id' => 1,
+           'payment_method_id' => $method->id,
+           'tendered' => $request->tendered,
+           'total' => $sale->total,
+           'change_due' => 0,
+           'reference' => $request->reference,
+           'source' => 'website',
+        ]);
+
+        // TODO: DO NOT CLOSE SALE IF BALANCE IS GREATER THAN 00
+        if ($sale->total == $request->tendered) {
+            $sale->status = "complete";
+            $sale->save();
+        } else {
+            $sale->memos()->create([
+               'author_id' => 1,
+               'message' => "Sale wasn't close because sale balance was not 0. $$request->tendered was passed as tendered via stripe."
+            ]);
+
+            return response('', 400);
+        }
+
+        if ($sale->products()->count() > 0 && $sale->products->where('name', 'LIKE', '%embership%')) {
+            $name = explode(" (", $sale->products()->first()->name)[0];
+
+            $memberType = MemberType::where('name', $name)->first();
+
+            $member = Member::create([
+                'member_type_id' => $memberType->id,
+                'creator_id' => 1,
+                'primary_id' => $id,
+                'start' => new \DateTime(),
+                'end' => (new \DateTime())
+                    ->modify('+' . $memberType->duration . ' days')
+                    ->setTime(23, 59, 59)
+                ]);
+
+            $sale->memos()->create([
+                'author_id' => 1,
+                'message' => "Membership #{$member->id} created successfully."
+            ]);
+
+            User::where('id', $id)
+                ->update([
+                   'role_id' => 5, // MEMBER ROLE
+                   'membership_id' => $member->id,
+                ]);
+
+        } else if ($sale->tickets->count() > 0) {
+
+            $ticket_count = $sale->tickets->count();
+
+            $sale->memos()->create([
+                'author_id' => 1,
+                'message' => $ticket_count . ' ' . $ticket_count == 1 ? ' ticket ' : ' tickets ' . 'purchased successfully'
+            ]);
+        }
+
+        $sale->status = 'confirmed';
+        $sale->save();
+
+        return [
+            'data' => [ 'sale_id' => $sale->id ]
+        ];
+    });
+
     Route::get("/account/{id}", function (int $id) {
        return User::with(['role', 'membership.type', 'organization'])->find($id);
     });
@@ -314,6 +394,7 @@ Route::prefix("v2")->group(function () {
         $sale->refund = false;
         $sale->sell_to_organization = false;
 
+        $sale->tax = 0;
         $sale->subtotal = 0;
 
         // TODO: ATTACH EVENTS TO SALE
@@ -323,7 +404,8 @@ Route::prefix("v2")->group(function () {
         // TODO: HANDLE NULLS
         foreach ($request->get('tickets') as $item) {
             foreach ($item['tickets'] as $ticket) {
-                $sale->subtotal += $ticketTypes->where('id', $ticket['type']['id'])->first()->price * $ticket['quantity'];
+                $ticketType = $ticketTypes->where('id', $ticket['type']['id'])->first();
+                $sale->subtotal += $ticketType->price * $ticket['quantity'];
 
                 for ($i = 0; $i < $ticket['quantity']; $i++) {
                     $newTicket = new \App\Ticket;
@@ -335,8 +417,16 @@ Route::prefix("v2")->group(function () {
                     $newTicket->organization_id = 1; // TODO: HANDLE IF FIELD TRIP
 
                     $tickets[] = $newTicket;
+
+                    $sale->tax += round($ticketType->price * 0.0825, 2);
                 }
             }
+        }
+
+        foreach ($request->get('products') as $p) {
+            $product = $products->where('id', $p['id'])->first();
+
+            $sale->tax += round($product->price * 0.0825, 2);
         }
 
         // TODO: HANDLE SALE WITH MEMBERSHIPS (AND THEIR RESPECTIVE PRODUCTS)
@@ -349,31 +439,30 @@ Route::prefix("v2")->group(function () {
             $sale->subtotal += $products->where('name', 'Convenience Fee')->first()->price;
         }
 
-        $sale->tax = $sale->taxable ? round(0.0825 * $sale->subtotal, 2) : 0;
+        // $sale->tax = $sale->taxable ? round(0.0825 * $sale->subtotal, 2) : 0;
         $sale->total = $sale->subtotal + $sale->tax;
 
-//         $sale->save();
-//
-//         $sale->events()->attach(array_unique(array_column(array_column($request->get('tickets'), 'event'), 'id')));
-//
-//         $sale->tickets()->saveMany($tickets);
-//
-//         if ($convenienceFee != null)
-//             $sale->products()->attach([$convenienceFee]);
-//
-//         // TODO: ADD STRIPE CHECKOUT ID AS MEMO
-//
-//         $sale->memo()->create([
-//             'author_id' => 1,
-//             'message' => 'Created by customer from the website.'
-//         ]);
-//
-        // if ($request->has('CHECKOUT_SESSION_ID')) {
-        //     $sale->memo()->create([
-        //         'author_id' => 1,
-        //         'message' => $request->get('CHECKOUT_SESSION_ID')
-        //     ]);
-        // }
+        $sale->save();
+
+        $sale->events()->attach(array_unique(array_column(array_column($request->get('tickets'), 'event'), 'id')));
+
+        $sale->tickets()->saveMany($tickets);
+
+        if ($convenienceFee != null) {
+            $sale->products()->attach([$convenienceFee]);
+        }
+
+        $sale->memo()->create([
+            'author_id' => 1,
+            'message' => 'Created by customer from the website.'
+        ]);
+
+        if ($request->has('CHECKOUT_SESSION_ID')) {
+            $sale->memo()->create([
+                'author_id' => 1,
+                'message' => $request->get('CHECKOUT_SESSION_ID')
+            ]);
+        }
 
         return response()->json(['data' => $sale], 201);
         //return array_unique(array_column(array_column($request->get('tickets'), 'event'), 'id'));
@@ -410,88 +499,6 @@ Route::prefix("v2")->group(function () {
         $sale->update($data);
 
         return response('', 201);
-    });
-
-    Route::post("/sales/{sale}/payments", function (Sale $sale, Request $request) {
-        if ($sale == null) return response('', 404);
-
-        $method = PaymentMethod::find($request->method_id);
-
-        if (!$method) return response('', 400);
-
-        if ($sale == null || $sale->balance == 0 || $sale->status == "complete")
-            return response('', 400);
-
-        // TODO: ADD PAYMENT TO SALE
-
-        $sale->payments()->create([
-           'cashier_id' => 1,
-           'payment_method_id' => $method->id,
-           'tendered' => $request->tendered,
-           'total' => $sale->total,
-           'change_due' => 0,
-           'reference' => $request->reference,
-           'source' => 'website',
-        ]);
-
-        // TODO: DO NOT CLOSE SALE IF BALANCE IS GREATER THAN 00
-        if ($sale->total == $request->tendered) {
-            $sale->status = "complete";
-            $sale->save();
-        } else {
-            $sale->memos()->create([
-               'author_id' => 1,
-               'message' => "Sale wasn't close because sale balance was not 0. $$request->tendered was passed as tendered via stripe."
-            ]);
-
-            return response('', 400);
-        }
-
-        if ($sale->products->where('name', 'LIKE', '%embership%')) {
-            $name = explode(" (", $sale->products()->first()->name)[0];
-
-            $memberType = MemberType::where('name', $name)->first();
-
-            $member = Member::create([
-                'member_type_id' => $memberType->id,
-                'creator_id' => 1,
-                'primary_id' => $id,
-                'start' => new \DateTime(),
-                'end' => (new \DateTime())
-                    ->modify('+' . $memberType->duration . ' days')
-                    ->setTime(23, 59, 59)
-                ]);
-
-            $sale->memos()->create([
-                'author_id' => 1,
-                'message' => "Membership #{$member->id} created successfully."
-            ]);
-
-            User::where('id', $id)
-                ->update([
-                   'role_id' => 5, // MEMBER ROLE
-                   'membership_id' => $member->id,
-                ]);
-
-        } else if ($sale->tickets()->count() > 0) {
-            $sale->status = 'confirmed';
-
-            $ticket_count = $sale->tickets()->count();
-
-            $sale->memos()->create([
-                'author_id' => 1,
-                'message' => $ticket_count . $ticket_count == 1 ? 'ticket' : 'tickets' . 'purchased successfully'
-            ]);
-        }
-
-        // TODO: CREATE MEMBERSHIP IF USER IS BUYING MEMBERSHIP
-
-        return [
-            'data' => [
-                'sale_id' => $sale->id,
-                'balance' => $sale->balance
-            ]
-        ];
     });
 
     Route::post("/cart", function (Request $request) {
@@ -1021,7 +1028,7 @@ Route::get('event/{event}', function (Event $event) {
   $ticketsSold   = 0;
   //$ticketsSold += App\Ticket::where('event_id', $event->id)->count();
   foreach ($event->sales as $sale) {
-    if ($sale->status == 'confirmed')
+    if ($sale->status == 'confirmed' || $sale->status == 'complete')
       $ticketsSold += App\Ticket::where([['event_id', $event->id], ['sale_id', $sale->id]])->count();
     if ($sale->tickets->count() > 1) {
       // Loop through tickets for this sale, get type and quantity for each type
@@ -1176,7 +1183,7 @@ Route::get('/calendar/events', function (Request $request) {
       //'seats'    => $seats, // $event->seats - App\Ticket::where('event_id', $event->id)->count(),
       'seats'    => $event->seats_available,
       'name'     => "{$event->show->name}",
-      'title'    => $event->show_id != 1 ? "$startTime-$endTime | Event #$event->id (" . $event->seats_available . "seats left) \n {$event->show->name}"
+      'title'    => $event->show_id != 1 ? "$startTime-$endTime | Event #$event->id (" . $event->seats_available . " seats left) \n {$event->show->name}"
         : (isset($event->memo)
           ? ($isAllDay ? $event->memo : " $startTime-$endTime | Event #$event->id ($seats seats left) \n $event->memo")
           : $event->type->name),

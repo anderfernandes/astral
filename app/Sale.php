@@ -8,7 +8,7 @@ use App\Product;
 class Sale extends Model
 {
 
-    public $fillable = [ 'ticket_id', 'product_id', 'status' ];
+    protected $fillable = [ 'ticket_id', 'product_id', 'status', 'tax' ];
 
     /**
     * The accessors to append to the model's array form.
