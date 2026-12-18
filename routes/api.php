@@ -142,8 +142,18 @@ Route::prefix("v2")->group(function () {
         ->first();
     });
 
+    Route::get("/ticket-types", function (Request $request) {
+        $query = [];
+
+        if ($request->has('active')) $query['active'] = $request->get('active');
+
+        if ($request->has('public')) $query['public'] = $request->get('public');
+
+        return TicketType::where($query)->get();
+    });
+
     Route::get("/member-types", function () {
-       return MemberType::all();
+       return MemberType::where('id', '>', 1)->get();
     });
 
     Route::get("/member-types/{id}", function (int $id) {
