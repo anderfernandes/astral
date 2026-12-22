@@ -133,12 +133,12 @@
   </a>
   @endif
 
-  
+
   {{-- Bulletin --}}
   <a class="item {{ Request::routeIs('admin.shifts.index') ? 'active' : '' }}" href="{{ route('admin.shifts.index') }}">
     <i class="large clock outline icon"></i> Shifts
   </a>
-  
+
 
   @if(str_contains(Auth::user()->role->permissions['settings'], "R"))
   {{-- Settings --}}
@@ -186,7 +186,7 @@
   @endif
 
   {{-- Help --}}
-  <a class="item" href="https://astral.anderfernandes.com/docs/{{ config('app.version') }}" target="_blank">
+  <a class="item" href="https://github.com/anderfernandes/astral/blob/dev/readme.md" target="_blank">
     <i class="large help circle icon"></i> Help
   </a>
 
@@ -199,6 +199,6 @@
     </div>
   </div>
   <div class="item" style="text-align: center">
-    &copy; 2017-{{ today()->format('Y') }} <a href="http://anderfernandes.com" target="_blank">@anderfernandes</a>
+    &copy; 2017-{{ today()->format('Y') }} <a href="https://github.com/anderfernandes" target="_blank">@anderfernandes</a>
   </div>
 </div>

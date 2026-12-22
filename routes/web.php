@@ -181,3 +181,6 @@ Route::get('/sales', function () {
 
 Route::get('/sales/{sale}', 'SaleController@show')->name('sale');
 Route::get('/sales/{sale}/confirm', 'SaleController@update')->name('sale.confirm');
+
+Route::get('/admin/qr/tickets/{sale}', 'QrTicketController@show')->middleware('auth');
+Route::get('/admin/qr/memberships/{member}', 'QrMembershipController@show')->middleware('auth');
